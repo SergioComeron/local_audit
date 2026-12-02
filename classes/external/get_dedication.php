@@ -3,10 +3,11 @@
  * Función externa: obtiene tiempos de dedicación de un usuario.
  *
  * Parámetros:
- *   username        — nombre de usuario de Moodle.
- *   courseshortname — shortname del curso (vacío = todos los cursos matriculados).
+ *   username        — nombre de usuario de Moodle (obligatorio).
+ *   courseshortname — shortname del curso (obligatorio en el esquema; si llega vacío se lanza missingcourseshortname).
  *   mintime         — timestamp de inicio del rango (0 = sin límite).
  *   maxtime         — timestamp de fin del rango   (0 = sin límite).
+ *   simple          — 1 = devuelve solo los totales por curso (sin detalle de sesiones).
  */
 
 namespace local_audit\external;
@@ -26,13 +27,14 @@ class get_dedication extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'username'         => new external_value(PARAM_USERNAME, 'Nombre de usuario de Moodle.'),
-            'courseshortname'  => new external_value(PARAM_TEXT, 'Shortname del curso. Vacío = todos los cursos matriculados.', VALUE_DEFAULT, ''),
+            'courseshortname'  => new external_value(PARAM_TEXT, 'Shortname del curso (obligatorio).'),
             'mintime'          => new external_value(PARAM_INT, 'Timestamp de inicio (0 = sin límite).', VALUE_DEFAULT, 0),
             'maxtime'          => new external_value(PARAM_INT, 'Timestamp de fin (0 = sin límite).',    VALUE_DEFAULT, 0),
+            'simple'           => new external_value(PARAM_BOOL, '1 = solo totales por curso (omite el detalle de sesiones).', VALUE_DEFAULT, 0),
         ]);
     }
 
-    public static function execute(string $username, string $courseshortname = '', int $mintime = 0, int $maxtime = 0): array {
+    public static function execute(string $username, string $courseshortname = '', int $mintime = 0, int $maxtime = 0, bool $simple = false): array {
         global $DB;
 
         $params = self::validate_parameters(self::execute_parameters(), [
@@ -40,6 +42,7 @@ class get_dedication extends external_api {
             'courseshortname' => $courseshortname,
             'mintime'         => $mintime,
             'maxtime'         => $maxtime,
+            'simple'          => $simple,
         ]);
 
         $context = \context_system::instance();
@@ -52,15 +55,15 @@ class get_dedication extends external_api {
             throw new \moodle_exception('invaliduser', 'local_audit');
         }
 
-        // Resolver curso (opcional).
-        $courseid = 0;
-        if (!empty($params['courseshortname'])) {
-            $course = $DB->get_record('course', ['shortname' => $params['courseshortname']]);
-            if (!$course) {
-                throw new \moodle_exception('invalidcourse', 'local_audit');
-            }
-            $courseid = (int)$course->id;
+        // El shortname del curso es obligatorio: rechazar si llega vacío.
+        if (empty($params['courseshortname'])) {
+            throw new \moodle_exception('missingcourseshortname', 'local_audit');
         }
+        $course = $DB->get_record('course', ['shortname' => $params['courseshortname']]);
+        if (!$course) {
+            throw new \moodle_exception('invalidcourse', 'local_audit');
+        }
+        $courseid = (int)$course->id;
 
         // Comprobar que block_dedication está disponible.
         if (!local_audit_dedication_available()) {
@@ -76,22 +79,26 @@ class get_dedication extends external_api {
 
         $result = [];
         foreach ($dedication as $d) {
-            $sessions = [];
-            foreach ($d->sessions as $s) {
-                $sessions[] = [
-                    'start'    => (int)$s->start_date,
-                    'duration' => (int)$s->dedicationtime,
-                ];
-            }
-            $result[] = [
+            $row = [
                 'courseid'      => (int)$d->courseid,
                 'coursename'    => $d->coursename,
                 'shortname'     => $d->shortname,
                 'timesecs'      => (int)$d->timesecs,
                 'timeformatted' => $d->timeformatted,
-                'sessioncount'  => count($sessions),
-                'sessions'      => $sessions,
+                'sessioncount'  => count($d->sessions),
             ];
+            // En modo simple se omite el detalle de sesiones (respuesta más ligera).
+            if (empty($params['simple'])) {
+                $sessions = [];
+                foreach ($d->sessions as $s) {
+                    $sessions[] = [
+                        'start'    => (int)$s->start_date,
+                        'duration' => (int)$s->dedicationtime,
+                    ];
+                }
+                $row['sessions'] = $sessions;
+            }
+            $result[] = $row;
         }
         return $result;
     }
@@ -110,7 +117,8 @@ class get_dedication extends external_api {
                         'start'    => new external_value(PARAM_INT, 'Timestamp de inicio de sesión.'),
                         'duration' => new external_value(PARAM_INT, 'Duración de la sesión en segundos.'),
                     ]),
-                    'Detalle de sesiones.'
+                    'Detalle de sesiones (ausente si simple=1).',
+                    VALUE_OPTIONAL
                 ),
             ])
         );

@@ -414,7 +414,9 @@ function local_audit_get_forum_posts(int $userid, int $courseid): array {
 // ── Zoom ──────────────────────────────────────────────────────────────────
 
 /**
- * Comprueba si el plugin block_zoom_udima está instalado y disponible.
+ * Comprueba si el informe de conexiones de Course Radar está disponible.
+ *
+ * El tiempo en directo y el de grabación salen de ahí, no de DetalleSesion.
  *
  * @return bool
  */
@@ -422,36 +424,100 @@ function local_audit_zoom_available(): bool {
     if (!get_config('local_audit', 'showzoom')) {
         return false;
     }
-    return class_exists('\block_zoom_udima\external\get_student_sessions');
+    return class_exists('\report_courseradar\conexiones_client')
+        && \report_courseradar\conexiones_client::is_configured();
 }
 
 /**
- * Devuelve las sesiones Zoom de un usuario en un curso concreto.
+ * Devuelve las clases de un usuario en un curso, con el tiempo del informe.
  *
- * Requiere $courseid > 0. El $USER activo debe ser el profesor/admin
- * que ejecuta el informe (la función autentica con la API Zoom con él).
+ * Cada elemento conserva la forma que ya pinta la pestaña Tiempo:
+ * fechaInicio, tiempoSesion (directo) y grabaciones[].tiempoVisto (grabación).
+ * Las dos cifras salen de POST /Informes/GetInformeConexionesAlumno,
+ * tipo 1 y tipo 2. El día es el de la clase.
  *
  * @param int $userid
  * @param int $courseid  Obligatorio > 0.
- * @param int $mintime   Timestamp inicio (0 = sin límite).
- * @param int $maxtime   Timestamp fin   (0 = sin límite).
- * @return array  Array de sesiones con la estructura de block_zoom_udima.
+ * @param int $mintime   Inicio del rango, inclusive (0 = sin límite).
+ * @param int $maxtime   Día final, inclusive (0 = sin límite). El selector
+ *                       guarda las 00:00 de ese día.
+ * @return array
  */
 function local_audit_get_zoom_sessions(int $userid, int $courseid, int $mintime = 0, int $maxtime = 0): array {
     if (!local_audit_zoom_available() || $courseid <= 0) {
         return [];
     }
     try {
-        $result = \block_zoom_udima\external\get_student_sessions::execute(
-            $courseid,
-            $userid,
-            $mintime ?: 0,
-            $maxtime ?: 0
+        $course = get_course($courseid);
+        $user = \core_user::get_user($userid, '*', MUST_EXIST);
+        $client = \report_courseradar\conexiones_client::class;
+        $livereport = $client::fetch_tipo($course, $user, $client::TIPO_DIRECTO);
+        $delayedreport = $client::fetch_tipo($course, $user, $client::TIPO_DIFERIDO);
+        if (empty($livereport['ok']) && empty($delayedreport['ok'])) {
+            return [];
+        }
+        $classes = $client::sessions_from_informe(
+            !empty($livereport['ok']) ? ($livereport['rows'] ?? []) : [],
+            !empty($delayedreport['ok']) ? ($delayedreport['rows'] ?? []) : []
         );
-        return $result['sessions'] ?? [];
     } catch (\Throwable $e) {
         return [];
     }
+
+    $sessions = [];
+    foreach ($classes as $class) {
+        $live = (int)($class['live'] ?? 0);
+        $delayed = (int)($class['delayed'] ?? 0);
+        if ($live <= 0 && $delayed <= 0) {
+            continue;
+        }
+        $start = local_audit_class_timestamp((string)($class['when'] ?? ''), (string)($class['start'] ?? ''));
+        if ($start <= 0) {
+            continue;
+        }
+        if ($mintime > 0 && $start < $mintime) {
+            continue;
+        }
+        // El selector de fecha guarda las 00:00 del día final.
+        if ($maxtime > 0 && $start >= ($maxtime + DAYSECS)) {
+            continue;
+        }
+        $recordings = [];
+        if ($delayed > 0) {
+            $recordings[] = ['tiempoVisto' => $delayed];
+        }
+        $sessions[] = [
+            'fechaInicio'  => $start,
+            'tiempoSesion' => $live,
+            'grabaciones'  => $recordings,
+        ];
+    }
+    return $sessions;
+}
+
+/**
+ * Timestamp de una clase del informe (día d/m/Y y hora H:i) en Europe/Madrid.
+ *
+ * @param string $when
+ * @param string $start
+ * @return int 0 si el día no se puede leer.
+ */
+function local_audit_class_timestamp(string $when, string $start): int {
+    if (!preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/', trim($when), $day)) {
+        return 0;
+    }
+    $hour = 0;
+    $minute = 0;
+    if (preg_match('/^(\d{1,2}):(\d{2})/', trim($start), $clock)) {
+        $hour = (int)$clock[1];
+        $minute = (int)$clock[2];
+    }
+    $dt = \DateTime::createFromFormat(
+        '!Y-n-j H:i',
+        sprintf('%04d-%d-%d %02d:%02d', (int)$day[3], (int)$day[2], (int)$day[1], $hour, $minute),
+        new \DateTimeZone('Europe/Madrid')
+    );
+    return $dt ? $dt->getTimestamp() : 0;
 }
 
 /**
@@ -463,8 +529,8 @@ function local_audit_get_zoom_sessions(int $userid, int $courseid, int $mintime 
 function local_audit_zoom_total_secs(array $zoom_sessions): int {
     $total = 0;
     foreach ($zoom_sessions as $s) {
-        // tiempoSesion viene en minutos de la API; tiempoVisto en segundos.
-        $total += ((int)($s['tiempoSesion'] ?? 0)) * 60;
+        // tiempoSesion y tiempoVisto llegan ya en segundos.
+        $total += (int)($s['tiempoSesion'] ?? 0);
         foreach ($s['grabaciones'] ?? [] as $g) {
             $total += $g['tiempoVisto'] ?? 0;
         }

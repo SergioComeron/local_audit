@@ -68,7 +68,7 @@ if ($download && $tab === 'time' && $searched && $userid > 0 && local_audit_dedi
                     if (empty($zs['fechaInicio'])) continue;
                     $day = date('Y-m-d', $zs['fechaInicio']);
                     if (!isset($zoomByDay[$day])) $zoomByDay[$day] = ['live' => 0, 'rec' => 0];
-                    $zoomByDay[$day]['live'] += (int)($zs['tiempoSesion'] ?? 0) * 60; // minutos → segundos
+                    $zoomByDay[$day]['live'] += (int)($zs['tiempoSesion'] ?? 0);
                     foreach ($zs['grabaciones'] ?? [] as $g) {
                         $zoomByDay[$day]['rec'] += (int)($g['tiempoVisto'] ?? 0);
                     }
@@ -708,7 +708,7 @@ if ($searched) {
                 + String(d.getMonth()+1).padStart(2,'0') + '-'
                 + String(d.getDate()).padStart(2,'0');
             if (!zoom[day]) zoom[day] = {live: 0, rec: 0};
-            zoom[day].live += (zs.tiempoSesion || 0) * 60; // API devuelve minutos, fmt() espera segundos
+            zoom[day].live += (zs.tiempoSesion || 0);
             (zs.grabaciones || []).forEach(function(g) {
                 zoom[day].rec += g.tiempoVisto || 0;
             });

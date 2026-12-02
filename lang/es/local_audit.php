@@ -71,6 +71,7 @@ $string['nocohorts']          = 'No hay cohortes disponibles en el sistema.';
 $string['audit:view']         = 'Ver la auditoría de actividad';
 $string['invaliduser']        = 'Usuario no encontrado.';
 $string['invalidcourse']      = 'Curso no encontrado.';
+$string['missingcourseshortname'] = 'El parámetro courseshortname es obligatorio.';
 $string['datefrom']           = 'Desde';
 $string['dateto']             = 'Hasta';
 $string['cleardates']         = 'Limpiar fechas';

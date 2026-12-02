@@ -34,8 +34,8 @@ foreach ($raw as $zs) {
     foreach ($zs['grabaciones'] ?? [] as $g) {
         $rectime += $g['tiempoVisto'] ?? 0;
     }
-    // tiempoSesion viene en minutos de la API; convertir a segundos para el formateador.
-    $liveSecs = (int)($zs['tiempoSesion'] ?? 0) * 60;
+    // tiempoSesion ya viene en segundos.
+    $liveSecs = (int)($zs['tiempoSesion'] ?? 0);
     $zs['tiempoFmt']  = $liveSecs > 0 ? local_audit_format_secs($liveSecs) : null;
     $zs['rectimeFmt'] = $rectime > 0 ? local_audit_format_secs($rectime) : null;
     $sessions[] = $zs;
