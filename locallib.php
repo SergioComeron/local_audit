@@ -58,6 +58,8 @@ function local_audit_get_submissions(int $userid, int $courseid): array {
               JOIN {course_modules}   cm ON  cm.course  = a.course
                                          AND cm.instance = a.id
                                          AND cm.module   = (SELECT id FROM {modules} WHERE name = 'assign')
+                                         AND cm.visible = 1
+                                         AND cm.deletioninprogress = 0
              WHERE {$where}
           ORDER BY c.fullname, a.name, u.lastname, u.firstname";
 
@@ -286,6 +288,8 @@ function local_audit_get_quiz_attempts(int $userid, int $courseid): array {
               JOIN {course_modules} cm ON  cm.course  = q.course
                                       AND  cm.instance = q.id
                                       AND  cm.module   = (SELECT id FROM {modules} WHERE name = 'quiz')
+                                      AND  cm.visible = 1
+                                      AND  cm.deletioninprogress = 0
              WHERE {$where}
           ORDER BY c.fullname, q.name, u.lastname, u.firstname, qa.attempt";
 
@@ -405,6 +409,8 @@ function local_audit_get_forum_posts(int $userid, int $courseid): array {
               JOIN {course_modules}    cm ON  cm.course  = f.course
                                          AND  cm.instance = f.id
                                          AND  cm.module   = (SELECT id FROM {modules} WHERE name = 'forum')
+                                         AND  cm.visible = 1
+                                         AND  cm.deletioninprogress = 0
              WHERE {$where}
           ORDER BY c.fullname, f.name, fp.created DESC";
 
